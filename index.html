@@ -134,15 +134,18 @@ function put(id,g){
 }
 function start(){
  try{G=JSON.parse(localStorage.getItem(CLE))||{}}catch{G={}}
- ready=true;navigator.storage?.persist?.().catch(()=>{});render();sync();
+ ready=true;addEventListener('hashchange',lien);navigator.storage?.persist?.().catch(()=>{});render();sync();
+ lien();
+}
+function lien(){
  const m=location.hash.match(/^#reprise=([\w-]+)$/);if(m){history.replaceState(null,'',location.pathname);reprise(m[1])}
 }
 // Sauvegarde : tous les objectifs dans un code, à copier ou à reprendre ailleurs
 const code=()=>{const b=new TextEncoder().encode(JSON.stringify(G));let t='';b.forEach(x=>t+=String.fromCharCode(x));return btoa(t).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')};
 function decode(t){
  try{
-  const b=atob(t.trim().replace(/^.*#reprise=/s,'').replace(/-/g,'+').replace(/_/g,'/')),o=JSON.parse(new TextDecoder().decode(Uint8Array.from(b,c=>c.charCodeAt(0)))),N={},S=v=>typeof v==='string'?v:'',A=v=>Array.isArray(v)?v:[],J=v=>/^\d{4}-\d\d-\d\d$/.test(v)?v:'',Q=v=>typeof v==='number'&&isFinite(v)?v:null;
-  for(const[id,g]of Object.entries(o)){
+  const b=atob(t.trim().replace(/^.*#reprise=/s,'').replace(/-/g,'+').replace(/_/g,'/')),o=JSON.parse(new TextDecoder().decode(Uint8Array.from(b,c=>c.charCodeAt(0)))),P=o.maj&&!o.maj.title?o.maj:null,N={},S=v=>typeof v==='string'?v:'',A=v=>Array.isArray(v)?v:[],J=v=>/^\d{4}-\d\d-\d\d$/.test(v)?v:'',Q=v=>typeof v==='number'&&isFinite(v)?v:null;
+  for(const[id,g]of Object.entries(P||o)){
    if(!/^[\w-]+$/.test(id)||id==='__proto__'||!g||!S(g.title)||!AREAS.some(a=>a[0]===g.area)||!['habit','steps','num','link'].includes(g.kind))continue;
    const n={type:'goal',order:Q(g.order)??9e14,area:g.area,title:S(g.title),why:S(g.why),due:J(g.due),kind:g.kind};
    if(g.src&&S(g.src.note))n.src={n:S(g.src.n),url:S(g.src.url),note:S(g.src.note)};
@@ -152,18 +155,28 @@ function decode(t){
    else Object.assign(n,{start:Q(g.start),target:Q(g.target),cur:Q(g.cur),unit:S(g.unit),hist:A(g.hist).filter(h=>J(h?.d)&&Q(h.v)!=null).map(h=>({d:h.d,v:h.v})),pal:A(g.pal).filter(p=>Q(p?.v)!=null).map(p=>({v:p.v,t:S(p.t)}))});
    N[id]=n;
   }
-  return Object.keys(N).length?N:null;
+  return Object.keys(N).length?(P?{maj:N}:N):null;
  }catch{return null}
 }
 function remplacer(N){
  const old=G,ecrit=x=>{try{localStorage.setItem(CLE,JSON.stringify(x));G=x;render();return true}catch{toast('Pas enregistré : mémoire du téléphone indisponible.');return false}};
- if(!ecrit(N))return;if(dlg.open)dlg.close();toast('Objectifs repris',Object.keys(old).length?()=>ecrit(old):null);sync();
+ if(!ecrit(N))return;if(dlg.open)dlg.close();toast('Objectifs à jour',Object.keys(old).length?()=>ecrit(old):null);sync();
 }
-function reprise(t){const N=decode(t);if(!N)return toast('Ce code n’est pas valide');if(!Object.keys(G).length)return remplacer(N);sauvegarde(N)}
+// Mise à jour de quelques objectifs : les étapes déjà cochées ou ajoutées sur le téléphone sont gardées, les autres objectifs ne bougent pas
+function fusion(M){
+ const X={...G};
+ for(const[id,n]of Object.entries(M)){
+  const g=G[id];if(!g){X[id]=n;continue}
+  if(g.kind!=='steps'||n.kind!=='steps')continue;
+  X[id]={...g,steps:[...n.steps.map(s=>({...s,done:g.steps.find(x=>x.t===s.t)?.done||s.done})),...g.steps.filter(x=>!n.steps.some(s=>s.t===x.t))]};
+ }
+ return X;
+}
+function reprise(t){let N=decode(t);if(!N)return toast('Ce code n’est pas valide');if(N.maj)return sauvegarde(fusion(N.maj),Object.values(N.maj).map(g=>g.title));if(!Object.keys(G).length)return remplacer(N);sauvegarde(N)}
 let attente=null;
-function sauvegarde(N){
+function sauvegarde(N,noms){
  attente=N||null;view={m:'sauv'};
- dlg.innerHTML=N?`<h2>Reprendre ces ${Object.keys(N).length} objectifs ?</h2><p>Ils remplaceront les ${Object.keys(G).length} objectifs déjà dans l’appli.</p><div class="row"><button class="go" id="ouiRep">Remplacer</button><button data-x="1">Annuler</button></div>`
+ dlg.innerHTML=noms?`<h2>Mettre à jour ?</h2><p>${noms.map(esc).join('<br>')}</p><p class="dim">Tes autres objectifs et tes étapes cochées ne changent pas.</p><div class="row"><button class="go" id="ouiRep">Mettre à jour</button><button data-x="1">Annuler</button></div>`:N?`<h2>Reprendre ces ${Object.keys(N).length} objectifs ?</h2><p>Ils remplaceront les ${Object.keys(G).length} objectifs déjà dans l’appli.</p><div class="row"><button class="go" id="ouiRep">Remplacer</button><button data-x="1">Annuler</button></div>`
  :`<div class="top"><button class="txt" data-x="1">Fermer</button></div><h2>Sauvegarde</h2><p class="dim">Tes objectifs sont gardés sur ce téléphone. Copie ce code de temps en temps et garde-le dans tes notes.</p><p><button class="go" id="copier">Copier ma sauvegarde</button></p><div class="box"><label for="colle">Reprendre une sauvegarde</label><textarea id="colle" rows="4" placeholder="Colle ton code ici"></textarea><p><button id="reprendre">Reprendre</button></p></div>`;
  openD();
 }
