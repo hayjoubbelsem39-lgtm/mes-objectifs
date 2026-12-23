@@ -112,7 +112,7 @@ const hit=(g,v)=>has(g.cur)&&(up(g)?g.cur>=v:g.cur<=v);
 const pals=g=>{const L=[...(g.pal||[])];if(has(g.target)&&!L.some(p=>p.v===g.target))L.push({v:g.target,t:'But'});return L.sort((a,b)=>up(g)?a.v-b.v:b.v-a.v)};
 const un=(g,v)=>fr(v)+(g.unit?' '+g.unit:'');
 function nextTxt(g){
- if(g.kind==='link')return has(g.last)?`Vient de ${appOf(g)?.[0]||'ton appli'}`:`Ouvre ${appOf(g)?.[0]||'ton appli'} une fois`;
+ if(g.kind==='link')return has(g.last)&&NOTE[g.link]?NOTE[g.link]:has(g.last)?`Vient de ${appOf(g)?.[0]||'ton appli'}`:`Ouvre ${appOf(g)?.[0]||'ton appli'} une fois`;
  if(g.kind==='habit'){if(g.dates?.includes(ymd()))return 'Fait aujourd’hui';if(exp(g,new Date()))return 'À cocher aujourd’hui';for(let i=1;i<8;i++){const d=ago(-i);if(exp(g,d))return i===1?'Prochaine fois : demain':'Prochaine fois : '+JOURS[d.getDay()]}}
  if(pct(g)>=100)return 'Objectif atteint';
  if(g.kind==='steps'){const s=g.steps?.find(s=>!s.done);return s?`${g.steps.filter(s=>s.done).length} sur ${g.steps.length}`:'Ajoute tes étapes'}
@@ -204,6 +204,7 @@ function recu(v){
 const lu=k=>{try{return JSON.parse(localStorage.getItem(k))}catch{return null}};
 // Contenu de chaque appli (nombre d'étapes, recettes) : lu dans l'appli elle-même, donc toujours à jour
 const contenu=async(f,nom)=>{const r=await fetch('../'+f);if(!r.ok)throw 0;const t=await r.text();return nom?Function(t+';return '+nom)():t};
+const NOTE={};
 const LIRE={
  async cuivre(){
   const D=lu('cuivre-docs');if(!D)return null;
@@ -220,21 +221,27 @@ const LIRE={
   const R=[...(await contenu('a-table-en-famille/index.html')).matchAll(/\{id:'([\w-]+)',n:[^\n]*?,c:'(repas|gouter)'/g)],n=c=>Math.min(10,R.filter(r=>r[2]===c&&D[r[1]]).length);
   if(!R.length)throw 0;return{cuisine:(n('repas')+n('gouter'))/20*100};
  },
- // Moyenne des 7 derniers jours complets comparée aux 7 premiers jours notés. Dans cette appli, la journée commence à 5 h.
+ // Un jour terminé compte s'il ne dépasse pas le maximum du plan d'arrêt (lu dans l'appli). 100 % = autant de jours réussis que le plan a de jours.
+ // Après la date d'arrêt, chaque jour à zéro compte aussi et rattrape un jour manqué. Dans cette appli, la journée commence à 5 h.
  async cigarettes(){
   const D=lu('compteur-cigarettes');if(!D)return null;
-  const p=Object.keys(D).filter(k=>D[k]>0).sort()[0];if(!p)return null;
-  const[a,m,j]=p.split('-').map(Number),auj=ymd(new Date(Date.now()-5*36e5)),V=[];
-  for(let d=new Date(a,m-1,j);ymd(d)<auj;d.setDate(d.getDate()+1))V.push(D[ymd(d)]||0);
-  const moy=L=>L.reduce((s,v)=>s+v,0)/L.length;return{cigarettes:V.length?(1-moy(V.slice(-7))/moy(V.slice(0,7)))*100:0};
+  const t=await contenu('compteur-cigarettes/index.html'),P=[...t.matchAll(/debut:\s*"([\d-]+)",\s*max:\s*(\d+)/g)].map(m=>[m[1],+m[2]]),fin=t.match(/DATE_ARRET\s*=\s*"([\d-]+)"/)?.[1];
+  if(!P.length||!fin)throw 0;
+  const premier=Object.keys(D).filter(k=>D[k]>0).sort()[0];if(!premier)return null;
+  const auj=ymd(new Date(Date.now()-5*36e5)),jour=k=>{const[a,m,j]=k.split('-').map(Number);return new Date(a,m-1,j)};
+  let total=0,ok=0;
+  for(const d=jour(P[0][0]);ymd(d)<fin;d.setDate(d.getDate()+1))total++;
+  for(const d=jour(premier>P[0][0]?premier:P[0][0]);ymd(d)<auj;d.setDate(d.getDate()+1)){const k=ymd(d),max=k>=fin?0:P.findLast(p=>p[0]<=k)[1];if((D[k]||0)<=max)ok++}
+  NOTE.cigarettes=`${ok} jour${ok>1?'s':''} réussi${ok>1?'s':''} sur ${total}`;
+  return{cigarettes:ok/total*100};
  }
 };
 async function sync(){
- if(syncing||!ready)return;syncing=true;const vide=[],bad=[];
+ if(syncing||!ready)return;syncing=true;const vide=[],bad=[],n0=JSON.stringify(NOTE);
  try{
   for(const a of new Set(all().filter(g=>g.kind==='link'&&LINKS[g.link]).map(g=>LINKS[g.link][0])))try{const v=await LIRE[a]();v?recu(v):vide.push(APPS[a][0])}catch{bad.push(APPS[a][0])}
   setSyn(bad.length?'Pas de réponse : '+bad.join(', '):vide.length?'Pas encore de données : '+vide.join(', '):'Applis à jour');
- }finally{syncing=false}
+ }finally{syncing=false;if(JSON.stringify(NOTE)!==n0)render()}
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&ready){render();sync()}});
 addEventListener('storage',e=>{if(e.key===CLE){try{G=JSON.parse(e.newValue)||{}}catch{}render()}else sync()});
@@ -246,7 +253,7 @@ function fiche(id){
  const g=G[id];if(!g){dlg.close();return}
  const same=view?.id===id&&view.m==='fiche',y=same?dlg.scrollTop:0,foc=same&&dlg.contains(document.activeElement)?document.activeElement.id:'';
  view={m:'fiche',id};const p=pct(g);let body;
- if(g.kind==='link'){const a=appOf(g);body=a?`<p class="dim">${has(g.last)?`Ce pourcentage vient de ${esc(a[0])}${g.at?', dernier changement le '+fd(g.at):''}.`:`Pas encore de données. Ouvre ${esc(a[0])} une fois, puis reviens ici.`}</p><p><a class="btn" href="${urlOf(a)}">Ouvrir ${esc(a[0])}</a></p>`:'';}
+ if(g.kind==='link'){const a=appOf(g);body=a?`${g.link==='cigarettes'&&NOTE.cigarettes?`<p>${NOTE.cigarettes}. Chaque jour où tu ne dépasses pas ton maximum fait monter le pourcentage. La journée est comptée quand elle est finie, à 5 h du matin.</p>`:''}<p class="dim">${has(g.last)?`Ce pourcentage vient de ${esc(a[0])}${g.at?', dernier changement le '+fd(g.at):''}.`:`Pas encore de données. Ouvre ${esc(a[0])} une fois, puis reviens ici.`}</p><p><a class="btn" href="${urlOf(a)}">Ouvrir ${esc(a[0])}</a></p>`:'';}
  else if(g.kind==='habit'){body=`<p class="dim">Touche un jour pour le cocher ou le décocher.</p><div class="cal">${[...Array(7)].map((_,i)=>`<span class="dim sm" aria-hidden="true">${JJ[ago(27-i).getDay()]}</span>`).join('')}${[...Array(28)].map((_,i)=>{const d=ago(27-i),k=ymd(d);return `<button id="d-${k}" data-day="${k}" aria-label="${fd(k)}" aria-pressed="${!!g.dates?.includes(k)}" ${exp(g,d)?'':'disabled'}>${d.getDate()}</button>`}).join('')}</div>`}
  else if(g.kind==='steps'){
   const i0=(g.steps||[]).findIndex(s=>!s.done);
