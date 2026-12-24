@@ -120,6 +120,14 @@ function nextTxt(g){
  if(!has(g.cur))return 'Indique où tu en es';
  return `${un(g,g.cur)}, but ${un(g,g.target)}`;
 }
+// Onglet de l'entreprise : présent dès qu'un objectif y est rangé. Son nom vient du titre de l'objectif, il n'est pas écrit ici.
+const PRO=/\bMH\b.*/,estPro=(id,g)=>id==='mh'||id==='linkedin'||PRO.test(g.title)||/linkedin/i.test(g.title);
+function onglets(){
+ const i=AREAS.findIndex(a=>a[0]==='pro');if(i>=0)AREAS.splice(i,1);
+ const L=Object.values(G).filter(g=>g.area==='pro');if(!L.length){if(ready&&area==='pro')area='projets';return}
+ const n=esc((L.map(g=>g.title.match(PRO)?.[0]).find(Boolean)||'Mon entreprise').trim().slice(0,24));
+ AREAS.splice(AREAS.findIndex(a=>a[0]==='projets')+1,0,['pro',n,n,'<path d="M3 8h18v12H3zM9 8V5h6v3M3 13h18M12 12v2"/>']);
+}
 // Un objectif dont l'onglet a été retiré reste enregistré, mais n'est ni affiché ni compté
 const all=()=>Object.entries(G).map(([id,g])=>({id,...g})).filter(g=>AREAS.some(a=>a[0]===g.area)).sort((a,b)=>(a.order??9e15)-(b.order??9e15));
 
@@ -133,8 +141,11 @@ function put(id,g){
  try{localStorage.setItem(CLE,JSON.stringify(G));return Promise.resolve(true)}
  catch{G={...G};if(old)G[id]=old;else delete G[id];render();toast('Pas enregistré : mémoire du téléphone indisponible.');return Promise.resolve(false)}
 }
+// Range une fois les objectifs de l'entreprise dans leur onglet
+const ranger=O=>{let n=0;for(const[id,g]of Object.entries(O))if(g.area==='projets'&&estPro(id,g)){O[id]={...g,area:'pro'};n++}return n};
 function start(){
  try{G=JSON.parse(localStorage.getItem(CLE))||{}}catch{G={}}
+ try{if(!localStorage.getItem(CLE+'-range')&&ranger(G)){localStorage.setItem(CLE,JSON.stringify(G));localStorage.setItem(CLE+'-range','1')}}catch{}
  ready=true;addEventListener('hashchange',lien);navigator.storage?.persist?.().catch(()=>{});render();sync();
  lien();
 }
@@ -147,7 +158,7 @@ function decode(t){
  try{
   const b=atob(t.trim().replace(/^.*#reprise=/s,'').replace(/-/g,'+').replace(/_/g,'/')),o=JSON.parse(new TextDecoder().decode(Uint8Array.from(b,c=>c.charCodeAt(0)))),P=o.maj&&!o.maj.title?o.maj:null,N={},S=v=>typeof v==='string'?v:'',A=v=>Array.isArray(v)?v:[],J=v=>/^\d{4}-\d\d-\d\d$/.test(v)?v:'',Q=v=>typeof v==='number'&&isFinite(v)?v:null;
   for(const[id,g]of Object.entries(P||o)){
-   if(!/^[\w-]+$/.test(id)||id==='__proto__'||!g||!S(g.title)||!(AREAS.some(a=>a[0]===g.area)||g.area==='adoration')||!['habit','steps','num','link'].includes(g.kind))continue;
+   if(!/^[\w-]+$/.test(id)||id==='__proto__'||!g||!S(g.title)||!(AREAS.some(a=>a[0]===g.area)||['adoration','pro'].includes(g.area))||!['habit','steps','num','link'].includes(g.kind))continue;
    const n={type:'goal',order:Q(g.order)??9e14,area:g.area,title:S(g.title),why:S(g.why),due:J(g.due),kind:g.kind};
    if(g.src&&S(g.src.note))n.src={n:S(g.src.n),url:S(g.src.url),note:S(g.src.note)};
    if(g.kind==='habit')Object.assign(n,{per:Math.min(7,Math.max(1,Q(g.per)||7)),days:A(g.days).filter(d=>[0,1,2,3,4,5,6].includes(d)),dates:A(g.dates).filter(J)});
@@ -156,6 +167,7 @@ function decode(t){
    else Object.assign(n,{start:Q(g.start),target:Q(g.target),cur:Q(g.cur),unit:S(g.unit),hist:A(g.hist).filter(h=>J(h?.d)&&Q(h.v)!=null).map(h=>({d:h.d,v:h.v})),pal:A(g.pal).filter(p=>Q(p?.v)!=null).map(p=>({v:p.v,t:S(p.t)}))});
    N[id]=n;
   }
+  if(!Object.values(N).some(g=>g.area==='pro'))ranger(N);
   return Object.keys(N).length?(P?{maj:N}:N):null;
  }catch{return null}
 }
@@ -190,8 +202,9 @@ function dial(L){
 }
 const card=g=>`<div class="card"><button class="o" id="g-${esc(g.id)}" data-open="${esc(g.id)}">${ring(pct(g))}<span><span class="t">${esc(g.title)}</span><span class="x">${esc(nextTxt(g))}</span></span></button>${g.kind==='habit'&&exp(g,new Date())?`<button class="chk" id="c-${esc(g.id)}" data-chk="${esc(g.id)}" aria-pressed="${!!g.dates?.includes(ymd())}" aria-label="${esc(g.title)}, fait aujourd’hui">✓</button>`:''}</div>`;
 function render(){
+ onglets();
  const L=all(),A=L.filter(g=>g.area===area),foc=document.activeElement?.id;dial(A);
- $('#glob').textContent=mean(L)==null?'':'Tout : '+show(mean(L));$('#tit').textContent=AREAS.find(a=>a[0]===area)[1];
+ $('#glob').textContent=mean(L)==null?'':'Tout : '+show(mean(L));$('#tit').textContent=AREAS.find(a=>a[0]===area)?.[1]||'';
  $('#nav').innerHTML=AREAS.map(([k,,n,i])=>`<button id="a-${k}" data-area="${k}" ${k===area?'aria-current="page"':''}><svg viewBox="0 0 24 24" aria-hidden="true">${i}</svg>${n}</button>`).join('');
  $('#list').innerHTML=!ready?'<p class="dim">Chargement de tes objectifs</p>':`${A.length?`<div class="grid">${A.map(card).join('')}</div>`:'<p class="dim">Aucun objectif dans cet onglet pour l’instant.</p>'}<button class="plus" id="add">+ Ajouter un objectif</button>${A.some(g=>g.kind==='link')?`<div class="sync dim sm"><span id="sy">${esc(syn)}</span><button class="txt" id="maj">Actualiser</button></div>`:''}<div class="sync dim sm">${invite?'<button class="txt au" id="inst">Installer l’appli</button>':'<span></span>'}<button class="txt" id="sauv">Sauvegarde</button></div>`;
  if(foc&&!dlg.open)document.getElementById(foc)?.focus({preventScroll:true});
@@ -270,6 +283,11 @@ function fiche(id){
  openD();dlg.scrollTop=y;if(foc)document.getElementById(foc)?.focus({preventScroll:true});
 }
 const lines=s=>String(s).split('\n').map(x=>x.trim()).filter(Boolean);
+function confirmer(id){
+ const g=G[id];if(!g)return dlg.close();view={m:'suppr',id};
+ dlg.innerHTML=`<h2>Supprimer cet objectif ?</h2><p><b>${esc(g.title)}</b></p><p class="dim">Son pourcentage et tout ce que tu y as coché ou noté seront effacés.</p><div class="row"><button class="go" id="garder" data-back="1">Garder</button><button id="ouiSuppr" data-oui="1">Supprimer</button></div>`;
+ openD();dlg.scrollTop=0;$('#garder').focus();
+}
 function form(id,draft){
  const g=id?G[id]:null;view={m:'form',id};
  const v=draft||(g?{title:g.title,why:g.why||'',area:g.area,kind:g.kind,due:g.due||'',per:g.per||7,days:g.days||[],link:g.link,steps:(g.steps||[]).map(s=>s.t).join('\n'),start:has(g.start)?fr(g.start):'',target:has(g.target)?fr(g.target):'',unit:g.unit||'',pal:(g.pal||[]).map(p=>fr(p.v).replace(/\s/g,'')+(p.t?' '+p.t:'')).join('\n')}:{area,kind:'habit',per:7,days:[]});
@@ -329,9 +347,10 @@ document.addEventListener('click',e=>{
  else if(d.back)view.id?fiche(view.id):dlg.close();
  else if(d.step){const id=view.id,g=G[id],steps=g.steps.map((s,i)=>i===+d.step?{...s,done:s.done?'':ymd()}:s),n={...g,steps};put(id,n).then(ok=>ok&&pct(n)>=100&&toast('Objectif atteint. Bravo !'))}
  else if(d.dh){const id=view.id,g=G[id],hist=g.hist.filter(h=>h.d!==d.dh);put(id,{...g,hist,cur:hist.length?hist.at(-1).v:g.start??null})}
- else if(d.del){const id=view.id,g=G[id];dlg.close();put(id,null).then(ok=>ok&&toast('Objectif supprimé',()=>put(id,g)))}
+ else if(d.del)confirmer(view.id);
+ else if(d.oui){const id=view.id,g=G[id];if(!g)return dlg.close();dlg.close();put(id,null).then(ok=>ok&&toast('Objectif supprimé',()=>put(id,g)))}
 });
-try{area=localStorage.getItem('objectifs-onglet')||area}catch{}if(!AREAS.some(a=>a[0]===area))area='savoir';
+try{area=localStorage.getItem('objectifs-onglet')||area}catch{}if(area!=='pro'&&!AREAS.some(a=>a[0]===area))area='savoir';
 start();
 if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
