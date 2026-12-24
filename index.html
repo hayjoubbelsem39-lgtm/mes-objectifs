@@ -37,6 +37,7 @@ main{padding-bottom:130px}
 .chk[aria-pressed=true]{background:linear-gradient(160deg,#f3dfa6,#b98f3d);border-color:transparent;color:#17130a}
 .cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px;text-align:center;margin:12px 0}
 .cal button{min-height:44px;padding:0;border-radius:12px;font-size:15px}.cal button[aria-pressed=true]{background:linear-gradient(160deg,#f3dfa6,#b98f3d);border-color:transparent;color:#17130a;font-weight:600}
+.cal .auj{border:2px solid var(--gold)}
 .cal button:disabled{border-color:transparent;color:#5c5e66;cursor:default}
 .days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin-top:5px}.days label{margin:0;position:relative}.days input{position:absolute;inset:0;opacity:0;min-height:0;height:100%;margin:0;cursor:pointer}.days span{display:grid;place-items:center;min-height:44px;border:1px solid #55555d;border-radius:12px;color:var(--ink)}
 .days input:checked+span{background:var(--gold);color:#17130a}.days input:focus-visible+span{outline:2px solid var(--hi);outline-offset:2px}
@@ -96,7 +97,16 @@ let G={},ready=false,area='savoir',view=null,pend=null;
 // ---- Calculs
 const JJ=['D','L','M','M','J','V','S'],JOURS=['dimanche','lundi','mardi','mercredi','jeudi','vendredi','samedi'];
 const ago=n=>{const d=new Date();return new Date(d.getFullYear(),d.getMonth(),d.getDate()-n)},per=g=>g.days?.length||g.per||7,exp=(g,d)=>!g.days?.length||g.days.includes(d.getDay());
-const nDone=g=>[...Array(28)].filter((_,i)=>{const d=ago(i);return exp(g,d)&&g.dates?.includes(ymd(d))}).length;
+// Une habitude : tous les jours réussis depuis le début comptent, le but est l'équivalent de 4 semaines
+const jourDe=k=>{const[a,m,j]=k.split('-').map(Number);return new Date(a,m-1,j)};
+const nDone=g=>new Set((g.dates||[]).filter(k=>k<=ymd()&&exp(g,jourDe(k)))).size;
+const bilan=g=>{const n=nDone(g),r=per(g)*4-n;return `${n} jour${n>1?'s':''} réussi${n>1?'s':''}${r>0?`, encore ${r} pour arriver à 100 %`:''}`};
+// Semaines entières, de celle du premier jour coché (ou d'hier) à la semaine en cours, 5 au plus
+function semaines(g){
+ const lundi=d=>new Date(d.getFullYear(),d.getMonth(),d.getDate()-(d.getDay()+6)%7),p=[...(g.dates||[]),ymd(ago(1))].sort()[0],a=ago(28),L=[];
+ for(const d=lundi(jourDe(p)>a?jourDe(p):a),fin=lundi(new Date());d<=fin;)for(let i=0;i<7;i++){L.push(new Date(d));d.setDate(d.getDate()+1)}
+ return L;
+}
 const has=v=>v!=null,up=g=>g.target>=(g.start??0);
 function pct(g){
  if(g.kind==='link')return has(g.last)?Math.max(0,Math.min(100,g.last)):null;
@@ -270,7 +280,7 @@ function fiche(id){
  const same=view?.id===id&&view.m==='fiche',y=same?dlg.scrollTop:0,foc=same&&dlg.contains(document.activeElement)?document.activeElement.id:'';
  view={m:'fiche',id};const p=pct(g);let body;
  if(g.kind==='link'){const a=appOf(g);body=a?`${g.link==='cigarettes'&&NOTE.cigarettes?`<p>${NOTE.cigarettes}. Chaque jour où tu ne dépasses pas ton maximum fait monter le pourcentage. La journée est comptée quand elle est finie, à 5 h du matin.</p>`:''}<p class="dim">${has(g.last)?`Ce pourcentage vient de ${esc(a[0])}${g.at?', dernier changement le '+fd(g.at):''}.`:`Pas encore de données. Ouvre ${esc(a[0])} une fois, puis reviens ici.`}</p><p><a class="btn" href="${urlOf(a)}">Ouvrir ${esc(a[0])}</a></p>`:'';}
- else if(g.kind==='habit'){body=`<p class="dim">Touche un jour pour le cocher ou le décocher.</p><div class="cal">${[...Array(7)].map((_,i)=>`<span class="dim sm" aria-hidden="true">${JJ[ago(27-i).getDay()]}</span>`).join('')}${[...Array(28)].map((_,i)=>{const d=ago(27-i),k=ymd(d);return `<button id="d-${k}" data-day="${k}" aria-label="${fd(k)}" aria-pressed="${!!g.dates?.includes(k)}" ${exp(g,d)?'':'disabled'}>${d.getDate()}</button>`}).join('')}</div>`}
+ else if(g.kind==='habit'){const auj=ymd();body=`<p>Coche chaque jour réussi. Tu as oublié un jour ? Touche-le ici.</p><div class="cal">${[1,2,3,4,5,6,0].map(d=>`<span class="dim sm" aria-hidden="true">${JJ[d]}</span>`).join('')}${semaines(g).map(d=>{const k=ymd(d);return `<button id="d-${k}" data-day="${k}" aria-label="${fd(k)}${k===auj?', aujourd’hui':''}" aria-pressed="${!!g.dates?.includes(k)}" ${k===auj?'class="auj"':''} ${k<=auj&&exp(g,d)?'':'disabled'}>${d.getDate()}</button>`}).join('')}</div>`}
  else if(g.kind==='steps'){
   const i0=(g.steps||[]).findIndex(s=>!s.done);
   body=`<ol>${(g.steps||[]).map((s,i)=>`<li class="${s.done?'ok':i===i0?'now':''}"><button id="s-${i}" data-step="${i}" aria-pressed="${!!s.done}"><span class="dot">${s.done?'✓':''}</span><span><b>${esc(s.t)}</b>${s.ok?`<small>Réussi quand : ${esc(s.ok)}</small>`:''}${s.done?`<small>Fait le ${fd(s.done)}</small>`:''}</span></button></li>`).join('')}</ol>`;
@@ -281,7 +291,7 @@ function fiche(id){
   ${g.hist?.length?`<div class="box"><h3>Historique</h3>${[...g.hist].reverse().slice(0,12).map(h=>`<div class="h"><span class="dim">${fd(h.d)}</span><b>${un(g,h.v)}</b><button class="txt" data-dh="${esc(h.d)}">Retirer</button></div>`).join('')}</div>`:''}`;
  }
  const url=/^https:\/\//.test(g.src?.url||'')?g.src.url:'';
- dlg.innerHTML=`<div class="top"><button class="txt" id="x" data-x="1">Fermer</button><button class="txt" id="ed" data-edit="1">Modifier</button></div><div class="head">${ring(p)}<div><h2>${esc(g.title)}</h2>${g.kind==='num'&&has(g.cur)?`<p class="au">${un(g,g.cur)} aujourd’hui${has(g.start)?`, départ à ${un(g,g.start)}`:''}</p>`:g.kind==='steps'?`<p class="au">Étapes faites : ${(g.steps||[]).filter(s=>s.done).length} sur ${(g.steps||[]).length}</p>`:''}${g.kind==='habit'?`<p class="au">${nDone(g)} fois sur ${per(g)*4} en 4 semaines</p>`:''}${g.due?`<p class="dim sm">Avant le ${fd(g.due)}</p>`:''}</div></div>${g.why?`<p>${esc(g.why)}</p>`:''}${body}${g.src&&g.kind!=='link'?`<div class="box sm dim">${esc(g.src.note||'')} ${url?`<a href="${esc(url)}">Ouvrir ${esc(g.src.n)}</a>`:''}</div>`:''}<div class="box"><button class="txt" id="del" data-del="1">Supprimer cet objectif</button></div>`;
+ dlg.innerHTML=`<div class="top"><button class="txt" id="x" data-x="1">Fermer</button><button class="txt" id="ed" data-edit="1">Modifier</button></div><div class="head">${ring(p)}<div><h2>${esc(g.title)}</h2>${g.kind==='num'&&has(g.cur)?`<p class="au">${un(g,g.cur)} aujourd’hui${has(g.start)?`, départ à ${un(g,g.start)}`:''}</p>`:g.kind==='steps'?`<p class="au">Étapes faites : ${(g.steps||[]).filter(s=>s.done).length} sur ${(g.steps||[]).length}</p>`:''}${g.kind==='habit'?`<p class="au">${bilan(g)}</p>`:''}${g.due?`<p class="dim sm">Avant le ${fd(g.due)}</p>`:''}</div></div>${g.why?`<p>${esc(g.why)}</p>`:''}${body}${g.src&&g.kind!=='link'?`<div class="box sm dim">${esc(g.src.note||'')} ${url?`<a href="${esc(url)}">Ouvrir ${esc(g.src.n)}</a>`:''}</div>`:''}<div class="box"><button class="txt" id="del" data-del="1">Supprimer cet objectif</button></div>`;
  openD();dlg.scrollTop=y;if(foc)document.getElementById(foc)?.focus({preventScroll:true});
 }
 const lines=s=>String(s).split('\n').map(x=>x.trim()).filter(Boolean);
