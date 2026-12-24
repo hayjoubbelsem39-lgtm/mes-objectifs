@@ -165,6 +165,7 @@ function decode(t){
    else if(g.kind==='link'){if(!Object.hasOwn(LINKS,g.link))continue;Object.assign(n,{link:g.link,last:Q(g.last),at:J(g.at)})}
    else if(g.kind==='steps')n.steps=A(g.steps).filter(x=>S(x?.t)).map(x=>({t:x.t,done:J(x.done),...(S(x.ok)?{ok:x.ok}:{})}));
    else Object.assign(n,{start:Q(g.start),target:Q(g.target),cur:Q(g.cur),unit:S(g.unit),hist:A(g.hist).filter(h=>J(h?.d)&&Q(h.v)!=null).map(h=>({d:h.d,v:h.v})),pal:A(g.pal).filter(p=>Q(p?.v)!=null).map(p=>({v:p.v,t:S(p.t)}))});
+   if(P&&A(g.retire).length)n.retire=A(g.retire).filter(S);
    N[id]=n;
   }
   if(!Object.values(N).some(g=>g.area==='pro'))ranger(N);
@@ -175,13 +176,14 @@ function remplacer(N){
  const old=G,ecrit=x=>{try{localStorage.setItem(CLE,JSON.stringify(x));G=x;render();return true}catch{toast('Pas enregistré : mémoire du téléphone indisponible.');return false}};
  if(!ecrit(N))return;if(dlg.open)dlg.close();toast('Objectifs à jour',Object.keys(old).length?()=>ecrit(old):null);sync();
 }
-// Mise à jour de quelques objectifs : les étapes déjà cochées ou ajoutées sur le téléphone sont gardées, les autres objectifs ne bougent pas
+// Mise à jour de quelques objectifs : les étapes déjà cochées ou ajoutées sur le téléphone sont gardées, les autres objectifs ne bougent pas.
+// « retire » : étapes déplacées vers un autre objectif ; si elles étaient cochées, elles le restent là-bas
 function fusion(M){
- const X={...G};
- for(const[id,n]of Object.entries(M)){
-  const g=G[id];if(!g){X[id]=n;continue}
+ const X={...G},deja=Object.values(G).filter(g=>g.kind==='steps').flatMap(g=>g.steps||[]),fait=s=>({...s,done:deja.find(x=>x.t===s.t&&x.done)?.done||s.done});
+ for(const[id,{retire=[],...n}]of Object.entries(M)){
+  const g=G[id];if(!g){X[id]=n.kind==='steps'?{...n,steps:n.steps.map(fait)}:n;continue}
   if(g.kind!=='steps'||n.kind!=='steps')continue;
-  X[id]={...g,steps:[...n.steps.map(s=>({...s,done:g.steps.find(x=>x.t===s.t)?.done||s.done})),...g.steps.filter(x=>!n.steps.some(s=>s.t===x.t))]};
+  X[id]={...g,...(retire.length?{title:n.title}:{}),steps:[...n.steps.map(fait),...g.steps.filter(x=>!retire.includes(x.t)&&!n.steps.some(s=>s.t===x.t))]};
  }
  return X;
 }
