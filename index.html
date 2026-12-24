@@ -86,7 +86,7 @@ const p2=n=>String(n).padStart(2,'0'),ymd=(d=new Date())=>d.getFullYear()+'-'+p2
 const fd=s=>{const[a,b,c]=String(s).split('-').map(Number);return new Date(a,b-1,c).toLocaleDateString('fr-FR',{day:'numeric',month:'long',year:'numeric'})};
 const num=v=>{const s=String(v??'').trim().replace(/\s/g,'').replace(',','.');return s&&isFinite(s)?+s:null},fr=n=>Number(n).toLocaleString('fr-FR',{maximumFractionDigits:2});
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
-const AREAS=[['savoir','Apprentissages et compétences','Apprendre','<path d="M12 6C9 4 6 4 3 5v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1zM12 6v14"/>'],['vie','Hygiène de vie','Hygiène','<path d="M12 3c4 5 6 8 6 11a6 6 0 0 1-12 0c0-3 2-6 6-11zM9 14a3 3 0 0 0 3 3"/>'],['adoration','Actes d’adoration','Adoration','<path d="M19 15A8 8 0 0 1 9 5a8 8 0 1 0 10 10zM17 4l.8 2.2L20 7l-2.2.8L17 10l-.8-2.2L14 7l2.2-.8z"/>'],['projets','Projets','Projets','<path d="M4 20l1-5L16 4l4 4L9 19zM13 7l4 4"/>'],['sport','Sport','Sport','<path d="M3 10v4M6 7v10M18 7v10M21 10v4M6 12h12"/>']];
+const AREAS=[['savoir','Apprentissages et compétences','Apprendre','<path d="M12 6C9 4 6 4 3 5v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1zM12 6v14"/>'],['vie','Hygiène de vie','Hygiène','<path d="M12 3c4 5 6 8 6 11a6 6 0 0 1-12 0c0-3 2-6 6-11zM9 14a3 3 0 0 0 3 3"/>'],['projets','Projets','Projets','<path d="M4 20l1-5L16 4l4 4L9 19zM13 7l4 4"/>'],['sport','Sport','Sport','<path d="M3 10v4M6 7v10M18 7v10M21 10v4M6 12h12"/>']];
 // Applis reliées : installées depuis la même adresse, elles partagent la mémoire du téléphone. Ici, on ne fait que lire.
 const APPS={cuivre:['Cuivre','Sport'],darija:['Darija pas à pas','darija-pas-a-pas'],cigarettes:['Compteur de cigarettes','compteur-cigarettes'],table:['À table, en famille','a-table-en-famille']};
 const LINKS={darija:['darija','Darija'],cuisine:['table','Apprendre à cuisiner'],cigarettes:['cigarettes','Arrêter de fumer'],sport:['cuivre','Tous mes exercices'],poids:['cuivre','Mon poids']};
@@ -120,7 +120,8 @@ function nextTxt(g){
  if(!has(g.cur))return 'Indique où tu en es';
  return `${un(g,g.cur)}, but ${un(g,g.target)}`;
 }
-const all=()=>Object.entries(G).map(([id,g])=>({id,...g})).sort((a,b)=>(a.order??9e15)-(b.order??9e15));
+// Un objectif dont l'onglet a été retiré reste enregistré, mais n'est ni affiché ni compté
+const all=()=>Object.entries(G).map(([id,g])=>({id,...g})).filter(g=>AREAS.some(a=>a[0]===g.area)).sort((a,b)=>(a.order??9e15)-(b.order??9e15));
 
 // ---- Enregistrement sur le téléphone
 const CLE='mes-objectifs';
@@ -146,7 +147,7 @@ function decode(t){
  try{
   const b=atob(t.trim().replace(/^.*#reprise=/s,'').replace(/-/g,'+').replace(/_/g,'/')),o=JSON.parse(new TextDecoder().decode(Uint8Array.from(b,c=>c.charCodeAt(0)))),P=o.maj&&!o.maj.title?o.maj:null,N={},S=v=>typeof v==='string'?v:'',A=v=>Array.isArray(v)?v:[],J=v=>/^\d{4}-\d\d-\d\d$/.test(v)?v:'',Q=v=>typeof v==='number'&&isFinite(v)?v:null;
   for(const[id,g]of Object.entries(P||o)){
-   if(!/^[\w-]+$/.test(id)||id==='__proto__'||!g||!S(g.title)||!AREAS.some(a=>a[0]===g.area)||!['habit','steps','num','link'].includes(g.kind))continue;
+   if(!/^[\w-]+$/.test(id)||id==='__proto__'||!g||!S(g.title)||!(AREAS.some(a=>a[0]===g.area)||g.area==='adoration')||!['habit','steps','num','link'].includes(g.kind))continue;
    const n={type:'goal',order:Q(g.order)??9e14,area:g.area,title:S(g.title),why:S(g.why),due:J(g.due),kind:g.kind};
    if(g.src&&S(g.src.note))n.src={n:S(g.src.n),url:S(g.src.url),note:S(g.src.note)};
    if(g.kind==='habit')Object.assign(n,{per:Math.min(7,Math.max(1,Q(g.per)||7)),days:A(g.days).filter(d=>[0,1,2,3,4,5,6].includes(d)),dates:A(g.dates).filter(J)});
