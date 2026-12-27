@@ -168,6 +168,7 @@ function decode(t){
  try{
   const b=atob(t.trim().replace(/^.*#reprise=/s,'').replace(/-/g,'+').replace(/_/g,'/')),o=JSON.parse(new TextDecoder().decode(Uint8Array.from(b,c=>c.charCodeAt(0)))),P=o.maj&&!o.maj.title?o.maj:null,N={},S=v=>typeof v==='string'?v:'',A=v=>Array.isArray(v)?v:[],J=v=>/^\d{4}-\d\d-\d\d$/.test(v)?v:'',Q=v=>typeof v==='number'&&isFinite(v)?v:null;
   for(const[id,g]of Object.entries(P||o)){
+   if(P&&g&&S(g.comme))g.area??='pro';
    if(!/^[\w-]+$/.test(id)||id==='__proto__'||!g||!S(g.title)||!(AREAS.some(a=>a[0]===g.area)||['adoration','pro'].includes(g.area))||!['habit','steps','num','link'].includes(g.kind))continue;
    const n={type:'goal',order:Q(g.order)??9e14,area:g.area,title:S(g.title),why:S(g.why),due:J(g.due),kind:g.kind};
    if(g.src&&S(g.src.note))n.src={n:S(g.src.n),url:S(g.src.url),note:S(g.src.note)};
@@ -175,6 +176,7 @@ function decode(t){
    else if(g.kind==='link'){if(!Object.hasOwn(LINKS,g.link))continue;Object.assign(n,{link:g.link,last:Q(g.last),at:J(g.at)})}
    else if(g.kind==='steps')n.steps=A(g.steps).filter(x=>S(x?.t)).map(x=>({t:x.t,done:J(x.done),...(S(x.ok)?{ok:x.ok}:{})}));
    else Object.assign(n,{start:Q(g.start),target:Q(g.target),cur:Q(g.cur),unit:S(g.unit),hist:A(g.hist).filter(h=>J(h?.d)&&Q(h.v)!=null).map(h=>({d:h.d,v:h.v})),pal:A(g.pal).filter(p=>Q(p?.v)!=null).map(p=>({v:p.v,t:S(p.t)}))});
+   if(P&&S(g.comme))n.comme=g.comme;
    if(P&&A(g.retire).length)n.retire=A(g.retire).filter(S);
    N[id]=n;
   }
@@ -188,9 +190,14 @@ function remplacer(N){
 }
 // Mise à jour de quelques objectifs : les étapes déjà cochées ou ajoutées sur le téléphone sont gardées, les autres objectifs ne bougent pas.
 // « retire » : étapes déplacées vers un autre objectif ; si elles étaient cochées, elles le restent là-bas
+// « comme » : l’objectif a été créé sur le téléphone, on le retrouve par un mot de son titre
 function fusion(M){
  const X={...G},deja=Object.values(G).filter(g=>g.kind==='steps').flatMap(g=>g.steps||[]),fait=s=>({...s,done:deja.find(x=>x.t===s.t&&x.done)?.done||s.done});
- for(const[id,{retire=[],...n}]of Object.entries(M)){
+ for(let[id,{retire=[],comme='',...n}]of Object.entries(M)){
+  if(comme&&!G[id]){
+   const k=Object.keys(G).filter(k=>G[k]?.type==='goal'&&G[k].title?.toLowerCase().includes(comme)).sort((a,b)=>(G[b].area===n.area)-(G[a].area===n.area))[0];
+   if(k){const{type,order,area,title,why,due}=G[k];id=k;X[k]={type,order,area,title,why,due:due||n.due,kind:'steps',steps:[...n.steps.map(fait),...(G[k].steps||[]).filter(x=>!n.steps.some(s=>s.t===x.t))]};continue}
+  }
   const g=G[id];if(!g){X[id]=n.kind==='steps'?{...n,steps:n.steps.map(fait)}:n;continue}
   if(g.kind!=='steps'||n.kind!=='steps')continue;
   X[id]={...g,...(retire.length?{title:n.title}:{}),steps:[...n.steps.map(fait),...g.steps.filter(x=>!retire.includes(x.t)&&!n.steps.some(s=>s.t===x.t))]};
