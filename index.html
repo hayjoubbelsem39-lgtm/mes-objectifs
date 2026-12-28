@@ -246,8 +246,12 @@ const LIRE={
  },
  async darija(){
   const D=lu('darija-v1');if(!D)return null;
-  const K=(await contenu('darija-pas-a-pas/units.js','U')).flatMap(u=>['lecon','mots','phrases','defi'].map(k=>u.id+':'+k));
-  return{darija:K.filter(k=>D.steps?.[k]>0).length/K.length*100};
+  // Même calcul que l'appli : toutes les étapes des 4 niveaux, y compris ceux qui ne sont pas encore écrits
+  const[a,b]=await Promise.all(['units.js','units2.js'].map(f=>contenu('darija-pas-a-pas/'+f))),{U,S,L}=Function(a+'\n;'+b+'\n;return{U,S:SECTIONS,L:LEVELS}')();
+  const K=U.flatMap(u=>['lecon','mots','phrases','defi'].map(k=>({n:S[u.s].n,ok:D.steps?.[u.id+':'+k]>0}))),fait=n=>K.filter(k=>k.ok&&(n==null||k.n===n)).length;
+  const n=(K.find(k=>!k.ok)||K.at(-1)).n,p=fait(n)/(L[n].units*4)*100;
+  NOTE.darija=`Niveau ${n+1}, ${L[n].t} : ${p>0&&p<1?'moins de 1':Math.floor(p)} %`;
+  return{darija:fait()/(L.reduce((t,l)=>t+l.units,0)*4)*100};
  },
  async table(){
   const D=lu('atf-done');if(!D)return null;
@@ -286,7 +290,7 @@ function fiche(id){
  const g=G[id];if(!g){dlg.close();return}
  const same=view?.id===id&&view.m==='fiche',y=same?dlg.scrollTop:0,foc=same&&dlg.contains(document.activeElement)?document.activeElement.id:'';
  view={m:'fiche',id};const p=pct(g);let body;
- if(g.kind==='link'){const a=appOf(g);body=a?`${g.link==='cigarettes'&&NOTE.cigarettes?`<p>${NOTE.cigarettes}. Chaque jour où tu ne dépasses pas ton maximum fait monter le pourcentage. La journée est comptée quand elle est finie, à 5 h du matin.</p>`:''}<p class="dim">${has(g.last)?`Ce pourcentage vient de ${esc(a[0])}${g.at?', dernier changement le '+fd(g.at):''}.`:`Pas encore de données. Ouvre ${esc(a[0])} une fois, puis reviens ici.`}</p><p><a class="btn" href="${urlOf(a)}">Ouvrir ${esc(a[0])}</a></p>`:'';}
+ if(g.kind==='link'){const a=appOf(g);body=a?`${g.link==='darija'&&NOTE.darija?`<p>${esc(NOTE.darija)}. Le cercle compte les 4 niveaux de l’appli.</p>`:''}${g.link==='cigarettes'&&NOTE.cigarettes?`<p>${NOTE.cigarettes}. Chaque jour où tu ne dépasses pas ton maximum fait monter le pourcentage. La journée est comptée quand elle est finie, à 5 h du matin.</p>`:''}<p class="dim">${has(g.last)?`Ce pourcentage vient de ${esc(a[0])}${g.at?', dernier changement le '+fd(g.at):''}.`:`Pas encore de données. Ouvre ${esc(a[0])} une fois, puis reviens ici.`}</p><p><a class="btn" href="${urlOf(a)}">Ouvrir ${esc(a[0])}</a></p>`:'';}
  else if(g.kind==='habit'){const auj=ymd();body=`<p>Coche chaque jour réussi. Tu as oublié un jour ? Touche-le ici.</p><div class="cal">${[1,2,3,4,5,6,0].map(d=>`<span class="dim sm" aria-hidden="true">${JJ[d]}</span>`).join('')}${semaines(g).map(d=>{const k=ymd(d);return `<button id="d-${k}" data-day="${k}" aria-label="${fd(k)}${k===auj?', aujourd’hui':''}" aria-pressed="${!!g.dates?.includes(k)}" ${k===auj?'class="auj"':''} ${k<=auj&&exp(g,d)?'':'disabled'}>${d.getDate()}</button>`}).join('')}</div>`}
  else if(g.kind==='steps'){
   const i0=(g.steps||[]).findIndex(s=>!s.done);
