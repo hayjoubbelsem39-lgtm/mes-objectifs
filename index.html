@@ -276,7 +276,7 @@ async function sync(){
   setSyn(bad.length?'Pas de réponse : '+bad.join(', '):vide.length?'Pas encore de données : '+vide.join(', '):'Applis à jour');
  }finally{syncing=false;if(JSON.stringify(NOTE)!==n0)render()}
 }
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&ready){render();sync()}});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&ready){G=lu(CLE)||G;render();sync()}});
 addEventListener('storage',e=>{if(e.key===CLE){try{G=JSON.parse(e.newValue)||{}}catch{}render()}else sync()});
 let invite=null;addEventListener('beforeinstallprompt',e=>{e.preventDefault();invite=e;render()});addEventListener('appinstalled',()=>{invite=null;render()});
 const openD=()=>{if(!dlg.open)dlg.showModal();document.body.classList.add('lock')};
