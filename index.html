@@ -196,7 +196,7 @@ function fusion(M){
  for(let[id,{retire=[],comme='',...n}]of Object.entries(M)){
   if(comme&&!G[id]){
    const k=Object.keys(G).filter(k=>G[k]?.type==='goal'&&G[k].title?.toLowerCase().includes(comme)).sort((a,b)=>(G[b].area===n.area)-(G[a].area===n.area))[0];
-   if(k){const{type,order,area,title,why,due}=G[k];id=k;X[k]={type,order,area,title,why,due:due||n.due,kind:'steps',steps:[...n.steps.map(fait),...(G[k].steps||[]).filter(x=>!n.steps.some(s=>s.t===x.t))]};continue}
+   if(k){const{type,order,area,title,why,due}=G[k];id=k;X[k]={type,order,area,title,why,due:due||n.due,kind:'steps',steps:[...n.steps.map(fait),...(G[k].steps||[]).filter(x=>!retire.includes(x.t)&&!n.steps.some(s=>s.t===x.t))]};continue}
   }
   const g=G[id];if(!g){X[id]=n.kind==='steps'?{...n,steps:n.steps.map(fait)}:n;continue}
   if(g.kind!=='steps'||n.kind!=='steps')continue;
