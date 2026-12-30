@@ -157,16 +157,20 @@ function start(){
  try{G=JSON.parse(localStorage.getItem(CLE))||{}}catch{G={}}
  try{if(!localStorage.getItem(CLE+'-range')&&ranger(G)){localStorage.setItem(CLE,JSON.stringify(G));localStorage.setItem(CLE+'-range','1')}}catch{}
  ready=true;addEventListener('hashchange',lien);navigator.storage?.persist?.().catch(()=>{});render();sync();
- lien();
+ lien();recevoir();
 }
 function lien(){
+ const c=location.hash.match(/^#(cle-[\w-]{43})$/);if(c){history.replaceState(null,'',location.pathname);return activer(c[1])}
  const m=location.hash.match(/^#reprise=([\w-]+)$/);if(m){history.replaceState(null,'',location.pathname);reprise(m[1])}
 }
 // Sauvegarde : tous les objectifs dans un code, à copier ou à reprendre ailleurs
 const code=()=>{const b=new TextEncoder().encode(JSON.stringify(G));let t='';b.forEach(x=>t+=String.fromCharCode(x));return btoa(t).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')};
 function decode(t){
+ try{return valider(JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(t.trim().replace(/^.*#reprise=/s,'').replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0)))))}catch{return null}
+}
+function valider(o){
  try{
-  const b=atob(t.trim().replace(/^.*#reprise=/s,'').replace(/-/g,'+').replace(/_/g,'/')),o=JSON.parse(new TextDecoder().decode(Uint8Array.from(b,c=>c.charCodeAt(0)))),P=o.maj&&!o.maj.title?o.maj:null,N={},S=v=>typeof v==='string'?v:'',A=v=>Array.isArray(v)?v:[],J=v=>/^\d{4}-\d\d-\d\d$/.test(v)?v:'',Q=v=>typeof v==='number'&&isFinite(v)?v:null;
+  const P=o.maj&&!o.maj.title?o.maj:null,N={},S=v=>typeof v==='string'?v:'',A=v=>Array.isArray(v)?v:[],J=v=>/^\d{4}-\d\d-\d\d$/.test(v)?v:'',Q=v=>typeof v==='number'&&isFinite(v)?v:null;
   for(const[id,g]of Object.entries(P||o)){
    if(P&&g&&S(g.comme))g.area??='pro';
    if(!/^[\w-]+$/.test(id)||id==='__proto__'||!g||!S(g.title)||!(AREAS.some(a=>a[0]===g.area)||['adoration','pro'].includes(g.area))||!['habit','steps','num','link'].includes(g.kind))continue;
@@ -204,12 +208,38 @@ function fusion(M){
  }
  return X;
 }
-function reprise(t){let N=decode(t);if(!N)return toast('Ce code n’est pas valide');if(N.maj)return sauvegarde(fusion(N.maj),Object.values(N.maj).map(g=>g.title));if(!Object.keys(G).length)return remplacer(N);sauvegarde(N)}
+// ---- Mises à jour automatiques : maj.txt est chiffré, seul le code collé une fois sur le téléphone permet de le lire
+const b64=t=>Uint8Array.from(atob(t.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0)),MC=CLE+'-code',MN=CLE+'-recu';
+async function courrier(code){
+ const r=await fetch('maj.txt',{cache:'no-store'});if(!r.ok)throw Error('reseau');
+ const d=b64((await r.text()).trim()),k=await crypto.subtle.importKey('raw',b64(code.slice(4)),'AES-GCM',false,['decrypt']);
+ const L=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:d.slice(0,12)},k,d.slice(12)))).envois;
+ return L.filter(e=>Number.isInteger(e?.n)&&e.maj).sort((a,b)=>a.n-b.n);
+}
+let releve=false;const lu2=k=>{try{return localStorage.getItem(k)}catch{return null}};
+async function recevoir(){
+ let code=null;try{code=localStorage.getItem(MC)}catch{}
+ if(!code||releve||dlg.open)return;releve=true;
+ try{
+  const L=await courrier(code);if(dlg.open)return;
+  const vu=+localStorage.getItem(MN)||0,N=L.filter(e=>e.n>vu);if(!N.length)return;
+  G=lu(CLE)||G;const old=G;
+  for(const e of N){const M=valider({maj:e.maj});if(M)G=fusion(M.maj)}
+  const X=G;G=old;localStorage.setItem(CLE,JSON.stringify(X));localStorage.setItem(MN,N.at(-1).n);G=X;render();sync();
+  toast('Objectifs mis à jour',()=>{try{localStorage.setItem(CLE,JSON.stringify(old));G=old;render()}catch{}});
+ }catch{}finally{releve=false}
+}
+async function activer(code){
+ try{await courrier(code)}catch(e){return toast(e.name==='OperationError'?'Ce code n’est pas valide':'Pas de réponse. Vérifie ta connexion et réessaie.')}
+ try{localStorage.setItem(MC,code)}catch{return toast('Pas enregistré : mémoire du téléphone indisponible.')}
+ if(dlg.open)dlg.close();toast('Mises à jour automatiques activées');recevoir();
+}
+function reprise(t){const c=t.trim().match(/^(?:.*#)?(cle-[\w-]{43})$/s);if(c)return activer(c[1]);let N=decode(t);if(!N)return toast('Ce code n’est pas valide');if(N.maj)return sauvegarde(fusion(N.maj),Object.values(N.maj).map(g=>g.title));if(!Object.keys(G).length)return remplacer(N);sauvegarde(N)}
 let attente=null;
 function sauvegarde(N,noms){
  attente=N||null;view={m:'sauv'};
  dlg.innerHTML=noms?`<h2>Mettre à jour ?</h2><p>${noms.map(esc).join('<br>')}</p><p class="dim">Tes autres objectifs et tes étapes cochées ne changent pas.</p><div class="row"><button class="go" id="ouiRep">Mettre à jour</button><button data-x="1">Annuler</button></div>`:N?`<h2>Reprendre ces ${Object.keys(N).length} objectifs ?</h2><p>Ils remplaceront les ${Object.keys(G).length} objectifs déjà dans l’appli.</p><div class="row"><button class="go" id="ouiRep">Remplacer</button><button data-x="1">Annuler</button></div>`
- :`<div class="top"><button class="txt" data-x="1">Fermer</button></div><h2>Sauvegarde</h2><p class="dim">Tes objectifs sont gardés sur ce téléphone. Copie ce code de temps en temps et garde-le dans tes notes.</p><p><button class="go" id="copier">Copier ma sauvegarde</button></p><div class="box"><label for="colle">Reprendre une sauvegarde</label><textarea id="colle" rows="4" placeholder="Colle ton code ici"></textarea><p><button id="reprendre">Reprendre</button></p></div>`;
+ :`<div class="top"><button class="txt" data-x="1">Fermer</button></div><h2>Sauvegarde</h2><p class="dim">Tes objectifs sont gardés sur ce téléphone. Copie ce code de temps en temps et garde-le dans tes notes.</p>${lu2(MC)?'<p>Mises à jour automatiques : activées ✓</p>':''}<p><button class="go" id="copier">Copier ma sauvegarde</button></p><div class="box"><label for="colle">Reprendre une sauvegarde ou activer les mises à jour</label><textarea id="colle" rows="4" placeholder="Colle ton code ici"></textarea><p><button id="reprendre">Reprendre</button></p></div>`;
  openD();
 }
 
@@ -280,7 +310,7 @@ async function sync(){
   setSyn(bad.length?'Pas de réponse : '+bad.join(', '):vide.length?'Pas encore de données : '+vide.join(', '):'Applis à jour');
  }finally{syncing=false;if(JSON.stringify(NOTE)!==n0)render()}
 }
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&ready){G=lu(CLE)||G;render();sync()}});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&ready){G=lu(CLE)||G;render();sync();recevoir()}});
 addEventListener('storage',e=>{if(e.key===CLE){try{G=JSON.parse(e.newValue)||{}}catch{}render()}else sync()});
 let invite=null;addEventListener('beforeinstallprompt',e=>{e.preventDefault();invite=e;render()});addEventListener('appinstalled',()=>{invite=null;render()});
 const openD=()=>{if(!dlg.open)dlg.showModal();document.body.classList.add('lock')};
